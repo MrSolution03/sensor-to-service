@@ -2,7 +2,7 @@
 
 For a Linux server that already runs Nginx. Every command runs on the server, as a user who may use Docker.
 
-You need: Docker Engine with the Compose plugin ([official instructions](https://docs.docker.com/engine/install/)), git, Nginx, certbot, and a name such as `iot.example.com` whose DNS record points to the server.
+You need: Docker Engine with the Compose plugin ([official instructions](https://docs.docker.com/engine/install/)), git, Nginx, certbot, and the DNS record of `iot-sts.api.onpointdev.site` (type A, the address of the server). Check it with `dig +short iot-sts.api.onpointdev.site`.
 
 The containers publish only one port, `127.0.0.1:8010`. Nobody outside can reach it, or the database.
 
@@ -25,7 +25,7 @@ APP_PORT=8010
 API_COPIES=2
 ALLOW_REGISTRATION=true
 ENVIRONMENT=production
-ALLOWED_HOSTS=iot.example.com,localhost
+ALLOWED_HOSTS=iot-sts.api.onpointdev.site,localhost
 ```
 
 `curl -I localhost:8010` must say "Connection refused". If something answers, another program uses this port: choose a different `APP_PORT`.
@@ -44,22 +44,22 @@ The first build takes some minutes. At the end you see `DEPLOYED` and all servic
 ## 3. Nginx and HTTPS
 
 ```bash
-sed 's/course.example.com/iot.example.com/' deploy/nginx-vps.conf | sudo tee /etc/nginx/sites-available/sensor-to-service
+sudo cp deploy/nginx-vps.conf /etc/nginx/sites-available/sensor-to-service
 sudo ln -s /etc/nginx/sites-available/sensor-to-service /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d iot.example.com
+sudo certbot --nginx -d iot-sts.api.onpointdev.site
 ```
 
-`nginx -t` comes first: a mistake would also stop your other sites. If `APP_PORT` is not 8010, also change it in the new file.
+`nginx -t` comes first: a mistake would also stop your other sites. If `APP_PORT` is not 8010, change it in the new file before you reload Nginx.
 
 **Sign-in needs HTTPS.** With `ENVIRONMENT=production` the browser sends the sign-in cookie only over HTTPS. Over plain HTTP you would be signed out at once.
 
-**Cloudflare:** for a name with two levels, such as `iot.api.example.com`, set the record to "DNS only". The free certificate covers only `*.example.com`.
+**Cloudflare:** set this record to "DNS only" (grey cloud). The name has two levels below the domain, and the free certificate of Cloudflare covers only one.
 
 ## 4. Check
 
 ```bash
-curl https://iot.example.com/api/health/ready      # {"status":"ok"}
+curl https://iot-sts.api.onpointdev.site/api/health/ready      # {"status":"ok"}
 ```
 
 1. Open the site, create your account, finish one lab and wait for "Saved to your account".
