@@ -1,0 +1,7 @@
+# A device may write only below its own name. %u is the logged-in user name.
+pattern write v1/devices/%u/telemetry
+pattern write v1/devices/%u/status
+
+# The backend may read every device and write nothing.
+user backend
+topic read v1/devices/#

@@ -1,0 +1,6 @@
+assert set_bit(0b0001, 7) == 0b10000001, "set_bit: OR with a mask (1 << n)"
+assert set_bit(0b1, 0) == 1, "set_bit: setting a bit twice must not change it. Use | and not +"
+assert clear_bit(0b10000001, 7) == 1, "clear_bit: AND with the inverted mask"
+assert clear_bit(1, 7) == 1, "clear_bit: clearing a bit that is already 0 changes nothing"
+assert set_rate(0b10011101, 2) == 0b10001001, "set_rate: clear the old three bits first, then write the new ones"
+assert (to_signed12(0xFFF), to_signed12(0x800), to_signed12(0x7FF)) == (-1, -2048, 2047), "signed: if bit 11 is 1, subtract 4096"

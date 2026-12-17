@@ -1,0 +1,9 @@
+broker/certs/
+broker/passwd
+firmware/build/
+*.db*
+.venv/
+__pycache__/
+.pytest_cache/
+firmware/esp32/*.c
+firmware/esp32/*.h

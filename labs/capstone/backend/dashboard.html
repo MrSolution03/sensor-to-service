@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Environmental monitoring</title>
+<style>body{font:16px/1.5 system-ui;margin:24px auto;max-width:860px;padding:0 16px}svg{width:100%;height:220px;border:1px solid #999}td,th{text-align:left;padding:4px 14px 4px 0}input,button{font:inherit;padding:8px}</style>
+<h1>Environmental monitoring</h1>
+<p><label>API key <input id="k" type="password" autocomplete="off"></label> <button id="go">Show</button></p>
+<p id="msg" role="status"></p><table id="d"></table>
+<h2 id="t"></h2><svg id="g" viewBox="0 0 800 220" role="img" aria-label="Temperature over time"></svg>
+<script>
+const $=i=>document.getElementById(i);let key="",dev="",timer;
+const get=async u=>{const r=await fetch(u,{headers:{"X-API-Key":key}});if(!r.ok)throw Error("HTTP "+r.status);return r.json()};
+async function draw(){try{
+  const ds=await get("/api/devices");$("d").replaceChildren();
+  const row=(c,t)=>{const tr=$("d").insertRow();c.forEach(x=>{const e=document.createElement(t);e.textContent=x;tr.append(e)})};
+  row(["Device","Status","Enabled","Last seen (UTC)"],"th");
+  ds.forEach(d=>row([d.device_id,d.online?"online":"offline",d.enabled?"yes":"no",d.last_seen||"never"],"td"));
+  dev=dev||(ds[0]||{}).device_id;if(!dev)return;
+  const r=(await get(`/api/devices/${encodeURIComponent(dev)}/readings?limit=200`)).reverse();
+  $("t").textContent=r.length?`${dev}: ${r.at(-1).temp_c.toFixed(2)} °C, ${r.at(-1).rh_pct.toFixed(1)} %RH`:`${dev}: no readings yet`;
+  const x=r.map(p=>+new Date(p.ts)),y=r.map(p=>p.temp_c),a=Math.min(...y)-.5,b=Math.max(...y)+.5;
+  // a gap longer than 3x the usual interval is drawn as a gap, not as a line
+  const step=x.length>1?[...x.slice(1).map((v,i)=>v-x[i])].sort((p,q)=>p-q)[x.length-1>>1]:1;
+  $("g").innerHTML=r.length?`<path fill="none" stroke="#d1242f" stroke-width="2" d="${x.map((v,i)=>(i&&v-x[i-1]<=3*step?"L":"M")+((v-x[0])/((x.at(-1)-x[0])||1)*780+10).toFixed(1)+" "+(210-(y[i]-a)/(b-a)*200).toFixed(1)).join("")}"/><text x="10" y="16">${b.toFixed(1)} °C</text><text x="10" y="214">${a.toFixed(1)} °C</text>`:"";
+  $("msg").textContent="Updated "+new Date().toLocaleTimeString();
+}catch(e){$("msg").textContent="Could not load: "+e.message}}
+$("go").onclick=()=>{key=$("k").value;clearInterval(timer);draw();timer=setInterval(draw,3000)};
+</script></html>
