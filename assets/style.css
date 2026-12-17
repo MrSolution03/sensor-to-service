@@ -65,7 +65,7 @@ details.file pre{max-height:520px;overflow:auto}
 .ev{display:inline-block;font-size:15px;font-weight:600;padding:0 8px;border:1.5px solid;border-radius:3px;white-space:nowrap}.ev.s{color:var(--blue)}.ev.m{color:var(--ok)}.ev.u{color:var(--amber)}
 .pn{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:40px;padding-top:20px;border-top:2px solid var(--ink)}
 .pg h1{margin-bottom:14px}.pg h2{margin:38px 0 10px}.pg h3{margin:24px 0 8px}#nbf{margin-bottom:16px}.sec h3,.sec .filebar{margin-top:6px}article{padding-top:4px}
-#sync{font-size:14px;color:var(--soft);white-space:nowrap}.top .wrap{flex-wrap:wrap;row-gap:0}.forms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}.form h2{margin:0 0 12px}.form label{display:block;font-weight:600;margin-bottom:4px}.form input{width:100%;margin-bottom:14px}
+#sync{font-size:14px;color:var(--soft);white-space:nowrap}.top .wrap{flex-wrap:wrap;row-gap:0}.swap{font-size:18px}.swap a{font-weight:600;display:inline-block;padding:8px 0}.form h2{margin:0 0 12px}.form label{display:block;font-weight:600;margin-bottom:4px}.form input{width:100%;margin-bottom:14px}
 /* widgets */
 .w{border:1.5px solid var(--ink);border-radius:6px;margin:0 0 20px;background:var(--bg)}
 .w>header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px 8px 16px;border-bottom:1px solid var(--line)}.w>header button{min-height:38px;padding:4px 12px;font-size:15px}

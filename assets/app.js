@@ -56,13 +56,13 @@ async function pull() {
 }
 const norm = s => { const o = v => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, o(v[k])])) : v; return JSON.stringify(o(JSON.parse(s))); };
 async function signedIn(u) { user = u; try { const changed = await pull(), a = document.activeElement; if (changed && !(a && /^(TEXTAREA|INPUT)$/.test(a.tagName))) route(true); } catch (e) { if (e.status === 401) user = null; else { status("No connection. Saved here, will be sent later."); timer = setTimeout(() => signedIn(u), 15000); } } nav(); }
-const nav = () => { const a = document.getElementById("acc"); a.hidden = !server; a.textContent = user ? "Account" : "Sign in"; if (server && !user) status(S.log.length || Object.keys(S.done).length || Object.keys(S.notes).length ? "Saved in this browser only" : ""); };
+const nav = () => { const a = document.getElementById("acc"); a.hidden = !server; a.textContent = user ? "Account" : "Sign in"; a.hash = user ? "account" : "signin"; if (server && !user) status(S.log.length || Object.keys(S.done).length || Object.keys(S.notes).length ? "Saved in this browser only" : ""); };
 async function connect() {
   if (inClaude) return; try { const c = await api("GET", "config"); if (!c || !c.accounts) return; server = c; } catch { return; }
   if (server.has_session) try { user = await api("GET", "auth/me"); } catch { }
-  nav(); if (user) await signedIn(user); if (location.hash === "#account") route(true); else if (!location.hash || location.hash === "#map") saveText();
+  nav(); if (user) await signedIn(user); if (/^#(account|signin|register)$/.test(location.hash)) route(true); else if (!location.hash || location.hash === "#map") saveText();
 }
-const saveText = () => { const e = document.getElementById("where"); if (e) e.innerHTML = user ? "<b>Saved to your account.</b> Sign in on another device and continue there." : server ? '<b>Saved in this browser only.</b> <a href="#account">Sign in or create an account</a> to keep your progress on the server and continue on any device.' : '<b>Saved in this browser only.</b> Another browser or device starts empty, and clearing the browser data deletes your work. Make a copy on the <a href="#notebook">Notebook page</a>.'; };
+const saveText = () => { const e = document.getElementById("where"); if (e) e.innerHTML = user ? "<b>Saved to your account.</b> Sign in on another device and continue there." : server ? `<b>Saved in this browser only.</b> <a href="#signin">Sign in</a>${server.registration ? ' or <a href="#register">create an account</a>' : ""} to keep your progress on the server and continue on any device.` : '<b>Saved in this browser only.</b> Another browser or device starts empty, and clearing the browser data deletes your work. Make a copy on the <a href="#notebook">Notebook page</a>.'; };
 addEventListener("online", () => user && push()); document.addEventListener("visibilitychange", () => { if (document.hidden) { if (user && changes().length) push(); } else if (user && !changes().length) pull().then(c => { const a = document.activeElement; if (c && !(a && /^(TEXTAREA|INPUT)$/.test(a.tagName))) route(true); }).catch(() => { }); });
 
 /* ---- helpers ---- */
@@ -188,13 +188,16 @@ function notebook() {
   const msg = document.getElementById("imm"), box = document.getElementById("imp"); document.getElementById("impf").onchange = async e => { if (e.target.files[0]) box.value = await e.target.files[0].text(); };
   let sure = 0; document.getElementById("im").append(button("Import", () => { let o; try { o = JSON.parse(box.value); if (!o || !o.done) throw 0; } catch { msg.textContent = "This is not a course backup."; return; } S = take(o); save(); notebook(); document.getElementById("imm").textContent = "Imported."; }), button("Delete all my work here", b => { if (!sure) { sure = 1; b.textContent = "Press again to delete everything"; setTimeout(() => { sure = 0; b.textContent = "Delete all my work here"; }, 4000); return; } S = take({}); save(); notebook(); }));
 }
-/* ---- account page ---- */
-function account() {
-  const F = (id, title, fields, act) => `<form class="box form" id="${id}"><h2>${title}</h2>${fields.map(([n, l, t, ac, min]) => `<label for="${id}-${n}">${l}</label><input id="${id}-${n}" name="${n}" type="${t}" autocomplete="${ac}" required ${min ? `minlength="${min}"` : ""} maxlength="${t === "password" ? 128 : 80}">`).join("")}<div class="acts"><button class="pri">${act}</button></div><p role="status"></p></form>`;
+/* ---- sign in, create account, account: three separate pages ---- */
+function account(want) {
+  const view = user ? "account" : want === "register" ? "register" : "signin";
+  const F = (id, title, fields, act) => `<form class="box form" id="${id}">${title ? `<h2>${title}</h2>` : ""}${fields.map(([n, l, t, ac, min]) => `<label for="${id}-${n}">${l}</label><input id="${id}-${n}" name="${n}" type="${t}" autocomplete="${ac}" required ${min ? `minlength="${min}"` : ""} maxlength="${t === "password" ? 128 : 80}">`).join("")}<div class="acts"><button class="pri">${act}</button></div><p role="status"></p></form>`;
   const E = ["email", "Email", "email", "username"];
-  main.innerHTML = `<div class="wrap pg" style="padding-top:34px;max-width:980px"><h1>${user ? "Your account" : "Sign in"}</h1>${!server ? "<p>This copy of the site has no server, so there are no accounts. Your progress is saved in this browser.</p>" : user ? `<p>Signed in as <b id="who"></b>. Your progress, notes, code and notebook are saved on the server.</p><div class="acts" id="ab"></div><p id="am" role="status"></p>
+  main.innerHTML = `<div class="wrap pg" style="padding-top:34px;max-width:${user ? 980 : 520}px"><h1>${{ account: "Your account", signin: "Sign in", register: "Create account" }[view]}</h1>${!server ? "<p>This copy of the site has no server, so there are no accounts. Your progress is saved in this browser.</p>" : user ? `<p>Signed in as <b id="who"></b>. Your progress, notes, code and notebook are saved on the server.</p><div class="acts" id="ab"></div><p id="am" role="status"></p>
     ${F("pw", "Change password", [["current_password", "Current password", "password", "current-password"], ["new_password", "New password (12 characters or more)", "password", "new-password", 12]], "Change password")}${F("del", "Delete account", [["password", "Password", "password", "current-password"]], "Delete my account and all saved progress")}`
-    : `<p>Your progress is kept on the server, so you can continue on any device. What you already did in this browser is added to your account.</p><div class="forms">${F("in", "I have an account", [E, ["password", "Password", "password", "current-password"]], "Sign in")}${server.registration ? F("up", "I am new here", [E, ["display_name", "Name", "text", "name"], ["password", "Password (12 characters or more)", "password", "new-password", 12]], "Create account") : ""}</div><p>The site sends no email. If you forget your password, the owner of the site must set a new one.</p>`}</div>`;
+    : view === "signin" ? `<p>Continue where you stopped, on any device.</p>${F("in", "", [E, ["password", "Password", "password", "current-password"]], "Sign in")}<p class="swap">${server.registration ? 'New here? <a href="#register">Create an account</a>' : "New accounts are closed on this site."}</p><p>Forgot your password? The site sends no email, so the owner of the site must set a new one.</p>`
+    : server.registration ? `<p>Your progress is saved on the server, so you can continue on any device. What you already did in this browser is added to your account.</p>${F("up", "", [E, ["display_name", "Name", "text", "name"], ["password", "Password (12 characters or more)", "password", "new-password", 12]], "Create account")}<p class="swap">Already have an account? <a href="#signin">Sign in</a></p>`
+    : '<p>New accounts are closed on this site. The owner can open them again.</p><p class="swap">Already have an account? <a href="#signin">Sign in</a></p>'}</div>`;
   const on = (id, fn) => { const f = document.getElementById(id); if (!f) return; f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector("button"), m = f.querySelector("[role=status]"); b.disabled = true; m.className = ""; m.textContent = "One moment…"; try { m.textContent = await fn(Object.fromEntries(new FormData(f))) || ""; } catch (x) { m.className = "bad"; m.textContent = x.message; } b.disabled = false; }; };
   const enter = path => async d => { const u = await api("POST", path, d); await signedIn(u); location.hash = "map"; };
   on("in", enter("auth/login")); on("up", enter("auth/register"));
@@ -209,9 +212,9 @@ function account() {
 }
 function route(first) {
   const h = location.hash.slice(1), l = byId[h];
-  if (!l && h && !["map", "notebook", "account", ...Object.keys(C.pages)].includes(h) && document.getElementById(h)) return;
-  if (l) lesson(l); else if (h === "notebook") notebook(); else if (h === "account") account(); else if (C.pages[h]) page(h); else home();
-  const sect = l ? (l.m.id === "cap" ? "cap-1" : "map") : h || "map"; document.querySelectorAll(".top nav a").forEach(a => a.toggleAttribute("aria-current", a.hash.slice(1) === sect));
+  if (!l && h && !["map", "notebook", "account", "signin", "register", ...Object.keys(C.pages)].includes(h) && document.getElementById(h)) return;
+  if (l) lesson(l); else if (h === "notebook") notebook(); else if (/^(account|signin|register)$/.test(h)) account(h); else if (C.pages[h]) page(h); else home();
+  const sect = l ? (l.m.id === "cap" ? "cap-1" : "map") : h === "register" ? "signin" : h || "map"; document.querySelectorAll(".top nav a").forEach(a => a.toggleAttribute("aria-current", a.hash.slice(1) === sect));
   document.title = (l ? l.title + " · " : "") + "Sensor to service";
   if (h === "map" && !l) document.getElementById("map").scrollIntoView(); else if (first !== true || l) scrollTo(0, 0);
   if (first !== true) { const t = main.querySelector("h1"); t.tabIndex = -1; t.focus({ preventScroll: true }); t.style.outline = "none"; }

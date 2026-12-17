@@ -11,7 +11,11 @@ SAVED = "Saved to your account"
 
 def synced(p): p.wait_for_function("t => document.getElementById('sync').textContent === t", arg=SAVED, timeout=15000)
 def sign(p, form, email, name=None):
-    p.goto(URL + "#account"); p.fill(f"#{form}-email", email); p.fill(f"#{form}-password", PW)
+    # each form has its own page, and a link leads to the other one
+    p.goto(URL + ("#signin" if form == "up" else "#register"))
+    p.get_by_text("Create an account" if form == "up" else "Sign in", exact=True).last.click()
+    p.wait_for_selector(f"#{form}"); assert p.locator("form").count() == 1
+    p.fill(f"#{form}-email", email); p.fill(f"#{form}-password", PW)
     if name: p.fill(f"#{form}-display_name", name)
     p.click(f"#{form} button"); p.wait_for_selector("#map"); synced(p)
 def note(p, l): p.goto(URL + "#" + l); return p.input_value("#notes")
@@ -65,7 +69,7 @@ with sync_playwright() as pw:
 
     for p in (p1, p2):
         p.goto(URL + "#account"); p.fill("#del-password", PW); p.click("#del button"); p.get_by_text("cannot be undone").wait_for(); p.click("#del button"); p.wait_for_selector("#map")
-    p2.goto(URL + "#account"); p2.fill("#in-email", A); p2.fill("#in-password", PW); p2.click("#in button"); p2.get_by_text("not correct").wait_for()
+    p2.goto(URL + "#signin"); p2.fill("#in-email", A); p2.fill("#in-password", PW); p2.click("#in button"); p2.get_by_text("not correct").wait_for()
     b.close()
 assert not errors, errors
 print("ok: saved, seen on a second device, joined, kept offline, separated between people, deleted")
