@@ -27,7 +27,9 @@ Checked in December 2026 on Linux:
 - Values marked as examples, such as currents of motors and radios, are no data for your part. Use its datasheet.
 
 ## Where your work is saved
-In this browser, on this device. There is no account, no server and no tracking. The Notebook page makes a backup file that you can import on another device.
+Always in this browser. If this copy of the site runs on its own server, you also see **Sign in** at the top. With an account, your progress, notes, code and notebook are saved on that server, and you can continue on any device. Without a connection you can go on working: the changes are sent later.
+
+If there is no **Sign in**, the site has no server, and your work exists only in this browser. Then use the Notebook page to make a backup file. There is no tracking in either case.
 
 ## Accessibility
 All simulators work with the keyboard: Tab moves, arrow keys change sliders, Space presses buttons. If your system asks for reduced motion, the animations stop, and the same information is in text below each picture. Colour is never the only sign. Light and dark mode follow your system.

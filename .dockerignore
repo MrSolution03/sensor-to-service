@@ -1,0 +1,11 @@
+**
+!index.html
+!labs.zip
+!assets
+!deploy/nginx-web.conf
+!scripts/fetch_pyodide.py
+!server/requirements.lock
+!server/alembic.ini
+!server/migrations
+!server/app
+**/__pycache__

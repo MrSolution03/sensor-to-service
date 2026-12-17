@@ -1,17 +1,69 @@
 "use strict";
 {
 const C = window.COURSE, main = document.getElementById("main"), KEY = "s2s.v1";
-const PY = ["https://cdn.jsdelivr.net/pyodide/v0.29.0/full/", "https://cdn.jsdelivr.net/npm/pyodide@0.29.0/"];
+const PY = [new URL("vendor/pyodide/", location.href.split("#")[0]).href, "https://cdn.jsdelivr.net/pyodide/v0.29.0/full/", "https://cdn.jsdelivr.net/npm/pyodide@0.29.0/"];
 const ALL = C.modules.flatMap(m => m.lessons.map(l => ({ ...l, m }))), byId = Object.fromEntries(ALL.map(l => [l.id, l]));
 const inClaude = !!(window.claude && window.claude.use);
 
-/* ---- progress: this browser only ---- */
+/* ---- progress: kept in this browser, and in the account when the site has a server ---- */
 const blank = { done: {}, quiz: {}, notes: {}, code: {}, log: [], last: "" };
 let S = { ...blank }, canSave = true;
-const take = o => { const r = { ...blank }; if (o && typeof o === "object") { for (const k of ["done", "quiz", "notes", "code"]) if (o[k] && typeof o[k] === "object" && !Array.isArray(o[k])) r[k] = { ...o[k] }; if (Array.isArray(o.log)) r.log = o.log.filter(x => x && typeof x === "object"); if (typeof o.last === "string") r.last = o.last; } return r; };
-try { S = take(JSON.parse(localStorage.getItem(KEY))); } catch { }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); canSave = true; } catch { canSave = false; } const b = document.getElementById("nosave"); if (b) b.hidden = canSave; };
+const take = o => { const r = { ...blank }; if (o && typeof o === "object") { for (const k of ["done", "quiz", "notes", "code"]) if (o[k] && typeof o[k] === "object" && !Array.isArray(o[k])) r[k] = { ...o[k] }; if (Array.isArray(o.log)) r.log = o.log.filter(x => x && typeof x === "object").map((x, i) => ({ ...x, id: x.id || `${x.t}-${i}` })); if (typeof o.last === "string") r.last = o.last; } return r; };
+/* owner: the account this copy belongs to. base: what the server has, as far as we know.
+   S and base are stored together, so a difference between them is always unsent work. */
+let owner = "", base = {}, user = null, server = null;
+try { const raw = JSON.parse(localStorage.getItem(KEY)); S = take(raw); if (raw && typeof raw.owner === "string") { owner = raw.owner; base = raw.base && typeof raw.base === "object" ? raw.base : {}; } } catch { }
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(owner ? { ...S, owner, base } : S)); canSave = true; } catch { canSave = false; } const b = document.getElementById("nosave"); if (b) b.hidden = canSave; };
+const save = () => { keep(); if (user) later(); };
 const count = m => m.lessons.filter(l => S.done[l.id]).length;
+
+/* ---- account: small pieces are sent, so two devices do not overwrite each other ---- */
+const flat = () => { const f = {}; for (const k of ["done", "quiz", "notes", "code"]) for (const [i, v] of Object.entries(S[k])) if (v !== "" && v != null) f[k + " " + i] = JSON.stringify(v); S.log.forEach(x => f["log " + x.id] = JSON.stringify(x)); if (S.last) f["meta last"] = JSON.stringify(S.last); for (const k in f) if (!/^\w+ [\w.\/-]{1,80}$/.test(k)) delete f[k]; return f; };
+const build = f => { const r = { ...blank, done: {}, quiz: {}, notes: {}, code: {}, log: [] }; for (const [k, v] of Object.entries(f)) { const i = k.indexOf(" "), kind = k.slice(0, i), key = k.slice(i + 1), val = JSON.parse(v); if (kind === "log") r.log.push(val); else if (kind === "meta") r.last = val; else if (r[kind]) r[kind][key] = val; } r.log.sort((a, b) => a.t - b.t); return r; };
+const changes = () => { const f = flat(), out = []; for (const k in f) if (f[k] !== base[k]) out.push([k, f[k]]); for (const k in base) if (!(k in f)) out.push([k, null]); return out; };
+class ApiError extends Error { constructor(m, s) { super(m); this.status = s; } }
+async function api(method, path, body, quick) {
+  let r; try { r = await fetch("api/" + path, { method, keepalive: !!quick, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined }); } catch { throw new ApiError("The server cannot be reached.", 0); }
+  if (r.status === 204) return null; const j = await r.json().catch(() => null);
+  if (!r.ok) throw new ApiError(j && j.fields ? j.fields.map(f => `${f.field}: ${f.message}`).join(". ") : (j && j.detail) || `The server answered ${r.status}.`, r.status);
+  return j;
+}
+const status = t => { const e = document.getElementById("sync"); if (e) { e.textContent = t; e.hidden = !server; } };
+let timer = null, sending = null, wait = 2000;
+const later = ms => { status("Saving…"); clearTimeout(timer); timer = setTimeout(push, ms || 1200); };
+async function push() {
+  if (!user) return; if (sending) { await sending; if (!changes().length) return; }
+  sending = (async () => {
+    let all = changes();
+    while (all.length && user) { /* parts of at most 100 pieces or about 200 kB */
+      const part = []; let size = 0; while (all.length && part.length < 100 && (size === 0 || size + (all[0][1] || "").length < 2e5)) { const c = all.shift(); size += (c[1] || "").length + 60; part.push(c); }
+      await api("PATCH", "progress", { items: part.map(([k, v]) => ({ kind: k.slice(0, k.indexOf(" ")), key: k.slice(k.indexOf(" ") + 1), value: v === null ? null : JSON.parse(v) })) });
+      part.forEach(([k, v]) => { if (v === null) delete base[k]; else base[k] = v; }); keep();
+    }
+  })();
+  try { await sending; wait = 2000; status(changes().length ? "Saving…" : "Saved to your account"); if (changes().length) later(); }
+  catch (e) { if (e.status === 401) { user = null; status("Signed out. Sign in to save."); } else if (e.status === 422 || e.status === 413) status("Not saved: " + e.message); else { status("No connection. Saved here, will be sent later."); wait = Math.min(60000, wait * 2); clearTimeout(timer); timer = setTimeout(push, wait * (.5 + Math.random() / 2)); } }
+  finally { sending = null; }
+}
+/* Join: unsent local work wins; everything else comes from the server. */
+async function pull() {
+  const before = JSON.stringify(flat()), got = Object.fromEntries((await api("GET", "progress")).items.map(i => [i.kind + " " + i.key, JSON.stringify(i.value)]));
+  if (owner && owner !== user.email) { S = take({}); base = {}; } /* another person used this browser */
+  const same = owner === user.email, L = flat(), f = { ...got };
+  if (same) changes().forEach(([k, v]) => { if (v === null) delete f[k]; else f[k] = v; }); else for (const k in L) if (!(k in got)) f[k] = L[k];
+  S = build(f); owner = user.email; base = {}; const now = flat(); for (const k in got) base[k] = k in now && norm(now[k]) === norm(got[k]) ? now[k] : got[k];
+  keep(); if (changes().length) later(50); else status("Saved to your account"); return JSON.stringify(now) !== before;
+}
+const norm = s => { const o = v => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, o(v[k])])) : v; return JSON.stringify(o(JSON.parse(s))); };
+async function signedIn(u) { user = u; try { const changed = await pull(), a = document.activeElement; if (changed && !(a && /^(TEXTAREA|INPUT)$/.test(a.tagName))) route(true); } catch (e) { if (e.status === 401) user = null; else { status("No connection. Saved here, will be sent later."); timer = setTimeout(() => signedIn(u), 15000); } } nav(); }
+const nav = () => { const a = document.getElementById("acc"); a.hidden = !server; a.textContent = user ? "Account" : "Sign in"; if (server && !user) status(S.log.length || Object.keys(S.done).length || Object.keys(S.notes).length ? "Saved in this browser only" : ""); };
+async function connect() {
+  if (inClaude) return; try { const c = await api("GET", "config"); if (!c || !c.accounts) return; server = c; } catch { return; }
+  if (server.has_session) try { user = await api("GET", "auth/me"); } catch { }
+  nav(); if (user) await signedIn(user); if (location.hash === "#account") route(true); else if (!location.hash || location.hash === "#map") saveText();
+}
+const saveText = () => { const e = document.getElementById("where"); if (e) e.innerHTML = user ? "<b>Saved to your account.</b> Sign in on another device and continue there." : server ? '<b>Saved in this browser only.</b> <a href="#account">Sign in or create an account</a> to keep your progress on the server and continue on any device.' : '<b>Saved in this browser only.</b> Another browser or device starts empty, and clearing the browser data deletes your work. Make a copy on the <a href="#notebook">Notebook page</a>.'; };
+addEventListener("online", () => user && push()); document.addEventListener("visibilitychange", () => { if (document.hidden) { if (user && changes().length) push(); } else if (user && !changes().length) pull().then(c => { const a = document.activeElement; if (c && !(a && /^(TEXTAREA|INPUT)$/.test(a.tagName))) route(true); }).catch(() => { }); });
 
 /* ---- helpers ---- */
 const H = (tag, html, cls) => { const e = document.createElement(tag); if (html) e.innerHTML = html; if (cls) e.className = cls; return e; };
@@ -105,7 +157,7 @@ function lesson(l) {
     f.onchange = e => { const j = +e.target.value; (S.quiz[l.id] = { ...S.quiz[l.id] })[n] = j; save(); show(j); }; });
   const d = document.getElementById("done"), lab = () => { d.textContent = S.done[l.id] ? "Done. Mark as not done" : cap ? "Milestone accepted" : "I did this lab"; d.setAttribute("aria-pressed", !!S.done[l.id]); };
   d.onclick = () => { if (S.done[l.id]) delete S.done[l.id]; else S.done[l.id] = Date.now(); save(); lab(); main.querySelector(`.side a[href="#${l.id}"] .tick`).classList.toggle("on", !!S.done[l.id]); }; lab();
-  document.getElementById("nbf").onsubmit = e => { e.preventDefault(); const g = x => document.getElementById(x); S.log.push({ l: l.id, w: g("nw").value.trim(), v: g("nv").value.trim(), e: g("ne").value, t: Date.now() }); save(); g("nw").value = g("nv").value = ""; entries(); g("nw").focus(); };
+  document.getElementById("nbf").onsubmit = e => { e.preventDefault(); const g = x => document.getElementById(x); S.log.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, l: l.id, w: g("nw").value.trim(), v: g("nv").value.trim(), e: g("ne").value, t: Date.now() }); save(); g("nw").value = g("nv").value = ""; entries(); g("nw").focus(); };
   const entries = () => { const b = document.getElementById("nbl"); b.replaceChildren(); const L = S.log.filter(x => x.l === l.id); if (L.length) b.append(logTable(L, entries)); }; entries();
 }
 const EV = { s: "Simulated", m: "Measured", u: "Not verified" };
@@ -121,14 +173,14 @@ function home() {
   main.innerHTML = `<div class="wrap hero"><h1>From a sensor to a service you can trust</h1><p class="lead">You know Python. Here you learn the rest by building it: circuits, C firmware, networks, security, and the system that joins them. Everything works without buying hardware.</p><div data-w="bench"></div>
   <div class="acts"><a class="btn pri" href="#${next.id}">${n ? "Continue" : "Start"}: ${next.title}</a><a class="btn" href="#tools">Set up the tools</a></div></div>
   <div class="wrap"><section id="map"><h2 style="margin-top:34px">Course map</h2><p>${n} of ${ALL.length} labs and milestones done.</p><div class="bar" role="img" aria-label="${n} of ${ALL.length} done"><i style="width:${100 * n / ALL.length}%"></i></div>
-  <p style="margin-top:14px"><b>Saved in this browser only.</b> There is no account and no server. Another browser or device starts empty, and clearing the browser data deletes your work. Make a copy on the <a href="#notebook">Notebook page</a>.</p>
+  <p style="margin-top:14px" id="where"></p>
   <div class="mods">${C.modules.map(m => `<div class="mod"><div><h3>${m.n ? m.n + ". " : ""}${m.title}</h3><p>${m.about}</p><p><b>Before:</b> ${m.pre}<br><b>You can show:</b> ${m.assess}</p><details><summary>What you will be able to do</summary><ul>${m.out.map(o => `<li>${o}</li>`).join("")}</ul></details></div><ol>${m.lessons.map(l => `<li><a href="#${l.id}"><i class="tick ${S.done[l.id] ? "on" : ""}" role="img" aria-label="${S.done[l.id] ? "done" : "not done"}"></i><b>${l.title}</b><span>${l.min}</span></a></li>`).join("")}</ol>${m.hw ? `<div class="hw"><b>Optional hardware from here:</b> ${m.hw} <a href="#hardware">See the buying guide</a></div>` : ""}</div>`).join("")}</div></section></div>`;
-  dress(main);
+  dress(main); saveText();
 }
 function page(id) { main.innerHTML = `<div class="wrap pg" style="padding-top:34px;max-width:980px">${C.pages[id]}</div>`; dress(main); const z = main.querySelector('a[href="labs.zip"]'); if (z && inClaude) z.replaceWith("labs.zip (in the repository copy of this site)"); }
 function notebook() {
   main.innerHTML = `<div class="wrap" style="padding-top:34px"><h1>Notebook</h1><p class="lead">Every observation from every lab, with its evidence. Use it for your final presentation.</p><p><span class="ev s">Simulated</span> a model gave this value. <span class="ev m">Measured</span> an instrument gave it on real hardware. <span class="ev u">Not verified</span> you believe it, but have not tested it.</p><div id="all"></div><h2 style="margin:28px 0 10px">Notes</h2><div id="nn"></div>
-  <h2 style="margin:28px 0 10px">Keep a copy</h2><p>Your work exists only in this browser. The backup file contains progress, notes, code and notebook. Import replaces what is here.</p><div class="acts" id="ex"></div><p><label for="imp"><b>Import a backup</b> (paste it, or choose the file)</label></p><input type="file" id="impf" accept=".json,application/json" aria-label="Backup file"><textarea id="imp" rows="3" class="mono" style="margin:10px 0"></textarea><div class="acts" id="im"></div><p id="imm" role="status"></p></div>`;
+  <h2 style="margin:28px 0 10px">Keep a copy</h2><p>The backup file contains progress, notes, code and notebook. Import replaces what is here.</p><div class="acts" id="ex"></div><p><label for="imp"><b>Import a backup</b> (paste it, or choose the file)</label></p><input type="file" id="impf" accept=".json,application/json" aria-label="Backup file"><textarea id="imp" rows="3" class="mono" style="margin:10px 0"></textarea><div class="acts" id="im"></div><p id="imm" role="status"></p></div>`;
   const a = document.getElementById("all"), dr = () => { a.replaceChildren(); let any; C.modules.forEach(m => m.lessons.forEach(l => { const L = S.log.filter(x => x.l === l.id); if (L.length) { any = 1; const h = H("h3"); h.textContent = l.title; a.append(h, logTable(L, dr)); } })); if (!any) a.append(H("p", "Nothing yet. Each lab has a small form for your first value.")); }; dr();
   const nn = document.getElementById("nn"), N = ALL.filter(l => S.notes[l.id]); N.forEach(l => { const h = H("h3"), p = H("p"); h.textContent = l.title; p.textContent = S.notes[l.id]; p.style.whiteSpace = "pre-wrap"; nn.append(h, p); }); if (!N.length) nn.append(H("p", "No notes yet."));
   const md = () => "# Lab notebook\n\n" + ALL.filter(l => S.notes[l.id] || S.log.some(x => x.l === l.id)).map(l => `## ${l.title}\n\n` + S.log.filter(x => x.l === l.id).map(x => `- [${EV[x.e] || EV.u}] ${x.w}: ${x.v || "-"} (${new Date(x.t).toLocaleString()})`).join("\n") + (S.notes[l.id] ? "\n\n" + S.notes[l.id] : "")).join("\n\n") + "\n";
@@ -136,14 +188,34 @@ function notebook() {
   const msg = document.getElementById("imm"), box = document.getElementById("imp"); document.getElementById("impf").onchange = async e => { if (e.target.files[0]) box.value = await e.target.files[0].text(); };
   let sure = 0; document.getElementById("im").append(button("Import", () => { let o; try { o = JSON.parse(box.value); if (!o || !o.done) throw 0; } catch { msg.textContent = "This is not a course backup."; return; } S = take(o); save(); notebook(); document.getElementById("imm").textContent = "Imported."; }), button("Delete all my work here", b => { if (!sure) { sure = 1; b.textContent = "Press again to delete everything"; setTimeout(() => { sure = 0; b.textContent = "Delete all my work here"; }, 4000); return; } S = take({}); save(); notebook(); }));
 }
+/* ---- account page ---- */
+function account() {
+  const F = (id, title, fields, act) => `<form class="box form" id="${id}"><h2>${title}</h2>${fields.map(([n, l, t, ac, min]) => `<label for="${id}-${n}">${l}</label><input id="${id}-${n}" name="${n}" type="${t}" autocomplete="${ac}" required ${min ? `minlength="${min}"` : ""} maxlength="${t === "password" ? 128 : 80}">`).join("")}<div class="acts"><button class="pri">${act}</button></div><p role="status"></p></form>`;
+  const E = ["email", "Email", "email", "username"];
+  main.innerHTML = `<div class="wrap pg" style="padding-top:34px;max-width:980px"><h1>${user ? "Your account" : "Sign in"}</h1>${!server ? "<p>This copy of the site has no server, so there are no accounts. Your progress is saved in this browser.</p>" : user ? `<p>Signed in as <b id="who"></b>. Your progress, notes, code and notebook are saved on the server.</p><div class="acts" id="ab"></div><p id="am" role="status"></p>
+    ${F("pw", "Change password", [["current_password", "Current password", "password", "current-password"], ["new_password", "New password (12 characters or more)", "password", "new-password", 12]], "Change password")}${F("del", "Delete account", [["password", "Password", "password", "current-password"]], "Delete my account and all saved progress")}`
+    : `<p>Your progress is kept on the server, so you can continue on any device. What you already did in this browser is added to your account.</p><div class="forms">${F("in", "I have an account", [E, ["password", "Password", "password", "current-password"]], "Sign in")}${server.registration ? F("up", "I am new here", [E, ["display_name", "Name", "text", "name"], ["password", "Password (12 characters or more)", "password", "new-password", 12]], "Create account") : ""}</div><p>The site sends no email. If you forget your password, the owner of the site must set a new one.</p>`}</div>`;
+  const on = (id, fn) => { const f = document.getElementById(id); if (!f) return; f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector("button"), m = f.querySelector("[role=status]"); b.disabled = true; m.className = ""; m.textContent = "One moment…"; try { m.textContent = await fn(Object.fromEntries(new FormData(f))) || ""; } catch (x) { m.className = "bad"; m.textContent = x.message; } b.disabled = false; }; };
+  const enter = path => async d => { const u = await api("POST", path, d); await signedIn(u); location.hash = "map"; };
+  on("in", enter("auth/login")); on("up", enter("auth/register"));
+  on("pw", async d => { await api("POST", "auth/password", d); document.getElementById("pw").reset(); return "Password changed. Other devices are signed out."; });
+  let sure = 0; on("del", async d => { if (!sure) { sure = 1; return "This cannot be undone. Press the button again to delete everything."; } await api("POST", "auth/delete", d); leave(); });
+  const leave = () => { clearTimeout(timer); user = null; owner = ""; base = {}; S = take({}); keep(); nav(); status(""); location.hash = "map"; };
+  if (user) {
+    document.getElementById("who").textContent = user.email; let force = 0;
+    document.getElementById("ab").append(button("Sign out", async b => { b.disabled = true; const m = document.getElementById("am"); if (!force && changes().length) { await push(); if (changes().length) { force = 1; b.disabled = false; m.textContent = "Some work is not on the server yet. Press Sign out again to lose it, or wait for a connection."; return; } } try { await api("POST", "auth/logout"); } catch (e) { b.disabled = false; m.textContent = e.message; return; } leave(); }, "pri"),
+      button("Download everything the server has about me", async b => { try { give("my-data.json", JSON.stringify(await api("GET", "auth/export"), null, 1), b); } catch (e) { document.getElementById("am").textContent = e.message; } }));
+  }
+}
 function route(first) {
   const h = location.hash.slice(1), l = byId[h];
-  if (!l && h && !["map", "notebook", ...Object.keys(C.pages)].includes(h) && document.getElementById(h)) return;
-  if (l) lesson(l); else if (h === "notebook") notebook(); else if (C.pages[h]) page(h); else home();
+  if (!l && h && !["map", "notebook", "account", ...Object.keys(C.pages)].includes(h) && document.getElementById(h)) return;
+  if (l) lesson(l); else if (h === "notebook") notebook(); else if (h === "account") account(); else if (C.pages[h]) page(h); else home();
   const sect = l ? (l.m.id === "cap" ? "cap-1" : "map") : h || "map"; document.querySelectorAll(".top nav a").forEach(a => a.toggleAttribute("aria-current", a.hash.slice(1) === sect));
   document.title = (l ? l.title + " · " : "") + "Sensor to service";
   if (h === "map" && !l) document.getElementById("map").scrollIntoView(); else if (first !== true || l) scrollTo(0, 0);
   if (first !== true) { const t = main.querySelector("h1"); t.tabIndex = -1; t.focus({ preventScroll: true }); t.style.outline = "none"; }
 }
-addEventListener("hashchange", route); route(true);
+document.querySelector(".skip").onclick = e => { e.preventDefault(); main.focus(); };
+addEventListener("hashchange", route); route(true); connect();
 }

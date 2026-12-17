@@ -1,0 +1,91 @@
+name: checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: sudo apt-get update && sudo apt-get install -y mosquitto && sudo systemctl stop mosquitto
+      - run: pip install -r labs/capstone/requirements.txt playwright && playwright install --with-deps chromium
+      - run: python -m pytest -q test_exercises.py
+        working-directory: labs
+      - run: make -C firmware test && python -m pytest -q
+        working-directory: labs/capstone
+      - run: python tools/build.py && git diff --exit-code -- assets # content.js is up to date
+      - run: python tools/check_site.py
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      db:
+        image: postgres:18
+        env: { POSTGRES_USER: course, POSTGRES_PASSWORD: course, POSTGRES_DB: course_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U course -d course_test" --health-interval 5s --health-retries 10
+    defaults:
+      run: { working-directory: server }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install --require-hashes -r requirements.lock
+      - run: pip install pytest httpx2 ruff
+      - run: ruff check . && ruff format --check .
+      - run: python -m pytest -q
+        env: { PYTHONPATH: "." }
+
+  # The real containers, as on the server.
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install playwright && playwright install --with-deps chromium
+      - name: First deployment
+        run: |
+          sed -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" -e "s/^COURSE_DB_PASSWORD=.*/COURSE_DB_PASSWORD=$(openssl rand -hex 24)/" .env.example > .env
+          scripts/deploy.sh
+          docker compose ps
+          test "$(docker compose ps -q api | wc -l)" = 2
+      - name: Both API copies answer
+        run: |
+          for i in $(seq 20); do curl -fsS -D - -o /dev/null localhost:8010/api/config | tr -d '\r' | sed -n 's/^x-served-by: //Ip'; done | sort | uniq -c | tee /tmp/copies
+          test "$(wc -l < /tmp/copies)" = 2
+      - name: Save progress in a browser
+        run: python tests/check_accounts.py http://localhost:8010
+      - name: Progress survives new containers, and one copy may fail
+        run: |
+          J='-H content-type:application/json -b jar -c jar'
+          curl -fsS $J -d '{"email":"ci@example.com","display_name":"ci","password":"a long test password"}' localhost:8010/api/auth/register
+          curl -fsS $J -X PATCH -d '{"items":[{"kind":"notes","key":"m1-1","value":"keep me"}]}' localhost:8010/api/progress
+          docker compose down && docker compose up -d --wait web
+          curl -fsS $J localhost:8010/api/progress | grep 'keep me'
+          docker stop "$(docker compose ps -q api | head -1)"
+          for i in $(seq 10); do curl -fsS $J localhost:8010/api/progress | grep -q 'keep me'; done
+          docker compose up -d --wait web
+      - name: Backup, check and restore
+        run: |
+          scripts/backup.sh
+          scripts/verify_restore.sh
+          . scripts/lib.sh
+          sql -d course -c 'DELETE FROM progress_items'
+          echo restore | scripts/restore.sh backups/*.dump
+          test "$(sql -d course -c "SELECT value FROM progress_items WHERE kind = 'notes'")" = '"keep me"'
+      - name: Four copies and production settings
+        run: |
+          printf '%s\n' ENVIRONMENT=production ALLOWED_HOSTS=localhost API_COPIES=4 >> .env
+          docker compose up -d --wait web
+          test "$(docker compose ps -q api | wc -l)" = 4
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8010/api/docs)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: other.example' localhost:8010/api/config)" = 400
+      - name: Logs
+        if: failure()
+        run: docker compose ps -a; docker compose logs --tail 80
