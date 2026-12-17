@@ -66,6 +66,7 @@ def lab(tmp_path, monkeypatch):
     monkeypatch.setenv("MQTT_CA", str(tmp_path / "broker/certs/ca.crt"))
     l.store = Store(str(tmp_path / "t.db")); l.store.register("sim-01", "bench")
     l.consumer = start_consumer(l.store)
+    assert l.consumer.ready.wait(10)                        # subscribed: from now on nothing may be lost
     yield l
     l.consumer.disconnect(); l.consumer.loop_stop()
     if l.gw: l.gw.terminate(); l.gw.wait()
@@ -83,6 +84,19 @@ def test_normal_path_then_broker_outage_loses_nothing(lab):
     assert wait(lambda: n(lab) >= before + 20, 40), lab.log()
     seqs = sorted(r["seq"] for r in lab.store.readings("sim-01", 1000))
     assert seqs == list(range(1, len(seqs) + 1))            # no gap, no duplicate
+
+
+def test_broker_remembers_the_backend_across_a_restart(lab):
+    """Regression: the broker restarts and the device returns BEFORE the backend."""
+    lab.consumer.disconnect(); lab.consumer.loop_stop()
+    lab.stop_broker(); lab.start_broker()
+    lab.start_gateway()
+    assert wait(lambda: "--LINK_UP--> ONLINE" in lab.log())
+    time.sleep(2)                                           # readings arrive, nobody listens
+    lab.consumer = start_consumer(lab.store)
+    assert wait(lambda: n(lab) >= 15)
+    seqs = sorted(r["seq"] for r in lab.store.readings("sim-01", 1000))
+    assert seqs == list(range(1, len(seqs) + 1))
 
 
 def test_wrong_password_is_refused(lab):

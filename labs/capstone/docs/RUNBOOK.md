@@ -24,6 +24,9 @@ Everything runs on one computer. Run all commands from `labs/capstone`.
 | `MQTT_HOST`, `MQTT_PORT`, `MQTT_CA` | broker address and CA file | `localhost`, `8883`, `broker/certs/ca.crt` |
 | `SAMPLE_MS` | sampling period of the simulated device | `2000` |
 
+The very first time, the backend must connect before the devices: the broker keeps messages only for clients it knows.
+The broker's memory is in `broker/data/`. If you delete it, this counts as a first time again.
+
 ## 3. Find a fault
 | Symptom | First layer to check | Command |
 |---|---|---|

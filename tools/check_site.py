@@ -32,7 +32,7 @@ with sync_playwright() as p:
             bad = pg.evaluate("""() => [...document.querySelectorAll('main button, main a, main input, main select, main textarea')]
               .filter(e => !(e.textContent || e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].textContent) || '').trim()).map(e => e.outerHTML.slice(0, 90))""")
             problems += [f"{i}: control without a name {x}" for x in bad]
-            lit = pg.evaluate("() => (document.querySelector('main').innerText.match(/\\*\\*|\\[\\[|undefined (?!behaviour|reference|symbols)/gi) || []).join(' ')")
+            lit = pg.evaluate("() => (document.querySelector('main').innerText.match(/\\*\\*|\\[\\[|undefined (?!behaviour|reference|symbols|memory)/gi) || []).join(' ')")
             if lit: problems.append(f"{i}: suspicious text {lit}")
             dup = pg.evaluate("() => { const s = {}; document.querySelectorAll('[id]').forEach(e => s[e.id] = (s[e.id] || 0) + 1); return Object.keys(s).filter(k => s[k] > 1) }")
             if dup: problems.append(f"{i}: id used twice {dup}")

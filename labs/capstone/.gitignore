@@ -7,3 +7,4 @@ __pycache__/
 .pytest_cache/
 firmware/esp32/*.c
 firmware/esp32/*.h
+broker/data/*.db*

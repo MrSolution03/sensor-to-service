@@ -1,7 +1,7 @@
 """Run from the capstone folder:
    uvicorn backend.app:app --port 8000      (see docs/RUNBOOK.md for the settings)
 """
-import hmac, json, logging, os, ssl
+import hmac, json, logging, os, ssl, threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -48,6 +48,8 @@ def start_consumer(store: Store) -> mqtt.Client:
         else:
             cl.subscribe([("v1/devices/+/telemetry", 1), ("v1/devices/+/status", 1)])
     c.on_connect = on_connect
+    c.ready = threading.Event()            # set when the broker confirmed the subscription
+    c.on_subscribe = lambda *a: c.ready.set()
     c.on_message = lambda cl, u, msg: handle(store, msg.topic, msg.payload)
     c.connect_async(os.environ.get("MQTT_HOST", "localhost"),
                     int(os.environ.get("MQTT_PORT", "8883")), keepalive=30)

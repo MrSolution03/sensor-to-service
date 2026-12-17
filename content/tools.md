@@ -48,7 +48,7 @@ python -m pytest -q test_exercises.py
 cd capstone && make -C firmware test && python -m pytest -q
 ```
 
-You should see `13 passed`, `23 checks, 0 failed` and `108 passed`.
+You should see `13 passed`, `23 checks, 0 failed` and `109 passed`.
 
 ## What each simulator does not model
 | Tool | It models | It does not model |

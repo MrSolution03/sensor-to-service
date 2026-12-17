@@ -35,10 +35,10 @@ The build stops if a lesson part is missing, an internal link is broken or a qui
 cd labs && python3 -m venv .venv && . .venv/bin/activate
 pip install -r capstone/requirements.txt
 python -m pytest -q test_exercises.py                              # 13 passed
-cd capstone && make -C firmware test && python -m pytest -q        # 23 checks, 108 passed
+cd capstone && make -C firmware test && python -m pytest -q        # 23 checks, 109 passed
 ```
 
-The five system tests need `mosquitto` on the PATH and are skipped without it.
+The six system tests need `mosquitto` on the PATH and are skipped without it.
 
 ## Publish with GitHub Pages
 

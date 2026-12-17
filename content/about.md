@@ -15,7 +15,7 @@ Every Python exercise has two versions: try it alone first, and open the solutio
 Checked in December 2026 on Linux:
 
 - The C firmware compiles without warnings (gcc, address and undefined-behaviour sanitizers on) and passes its 23 unit checks.
-- All 108 automated tests pass, including the complete path: device program, gateway, Mosquitto 2.0.18 with TLS, and backend.
+- All 109 automated tests pass, including the complete path: device program, gateway, Mosquitto 2.0.18 with TLS, and backend.
 - All 13 Python exercises: the solution passes its check, and the start code does not.
 - The TLA+ model gives 34 states without an error, and its version with the bug gives the expected trace.
 
